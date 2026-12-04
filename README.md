@@ -102,7 +102,7 @@ Click **Yes** when Windows asks to confirm. (Or by hand: `Win + R` → `certmgr.
 
 Restart the browser afterwards. If you ever delete `certs/` and run setup again, a new authority is created and you need to import the new `rootCA.crt`.
 
-> Keep `certs/rootCA.key` private: while the authority is trusted, anyone with that file could create certificates your computer accepts for `localhost`, `signtool.local` (and their subdomains) and `127.0.0.1`. The CAs carry a name constraint, so certificates they sign for any other website are rejected. The key never leaves your machine (`certs/` is gitignored). Remove the authority again in `certmgr.msc` when you stop working on the project.
+> Keep `certs/rootCA.key` private: while the authority is trusted, anyone with that file could create certificates your computer accepts for the names the server certificate covers (`localhost`, `signtool.local`, `127.0.0.1` and any [`SERVER_HOSTS`](#run-on-a-lan-server-for-employees)) and subdomains of those names. The CAs carry a name constraint, so certificates they sign for any other website are rejected. The key never leaves your machine (`certs/` is gitignored). Remove the authority again in `certmgr.msc` when you stop working on the project.
 >
 > Certificates made before 2026-11-20 have no name constraint. If your `certs/rootCA.crt` is older, remove the old authority in `certmgr.msc`, delete `certs/`, run `npm run setup` and import the new `rootCA.crt`.
 
@@ -112,6 +112,7 @@ Restart the browser afterwards. If you ever delete `certs/` and run setup again,
 |---|---|
 | *The app is not set up yet: …* | Run `npm run setup`. |
 | Browser warning: *Your connection is not private* | [Trust the certificate](#trust-the-certificate), then restart the browser. |
+| The same warning only when opening the app by another computer's name or IP | That name isn't in the certificate: see [Run on a LAN server](#run-on-a-lan-server-for-employees). |
 | `EADDRINUSE` … `3443` | The app is already running in another window. Use that one, or close it first. |
 | Setup stops with *"bash" was not found* | Install [Git for Windows](https://git-scm.com/), open a new terminal, run setup again. |
 | *Node.js … is too old* | Install Node.js 22 LTS or newer. |
@@ -124,7 +125,7 @@ All of these stay on your machine and are gitignored.
 | Item | Purpose |
 |---|---|
 | `node_modules/` | Installed dependencies (`npm install`, which also builds the Prisma client). |
-| `.env` | Settings, copied from `.env.example`: `DATABASE_URL` (default `file:./dev.db`) and a random `SESSION_SECRET` that signs session cookies. The server refuses to start without a secret of at least 32 characters. To make one by hand: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
+| `.env` | Settings, copied from `.env.example`: `DATABASE_URL` (default `file:./dev.db`), `SERVER_HOSTS` (extra names for the certificate, empty by default; see [Run on a LAN server](#run-on-a-lan-server-for-employees)) and a random `SESSION_SECRET` that signs session cookies. The server refuses to start without a secret of at least 32 characters. To make one by hand: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `dev.db` | The SQLite database, created and kept up to date by `npx prisma migrate deploy`. |
 | `certs/` | The certificate chain made by `scripts/gen-ca-chain.sh` (see below). |
 
@@ -132,7 +133,7 @@ All of these stay on your machine and are gitignored.
 |------|-------------|
 | `rootCA.key` / `rootCA.crt` | Root CA — self-signed, 10-year validity, name-constrained to the server certificate's names |
 | `intermediate.key` / `intermediate.crt` | Intermediate CA — signed by Root, 5 years |
-| `server.key` / `server.crt` | Server certificate for `localhost`, `signtool.local`, `127.0.0.1` — signed by Intermediate, 1 year |
+| `server.key` / `server.crt` | Server certificate for `localhost`, `signtool.local`, `127.0.0.1` and any `SERVER_HOSTS` — signed by Intermediate, 1 year |
 | `chain.crt` | Intermediate + Root bundle sent during the TLS handshake |
 
 ## Run with Docker
@@ -140,13 +141,13 @@ All of these stay on your machine and are gitignored.
 The npm commands above are the main way to run the project. Docker is an alternative that needs no Node.js, Git Bash or `npm run setup`, only [Docker](https://www.docker.com/).
 
 ```bash
-docker build -t signtool:1.0 .
-docker run -d --name signtool -p 3443:3443 -v signtool-data:/app/data signtool:1.0
+docker build -t signtool:1.1 .
+docker run -d --name signtool -p 3443:3443 -v signtool-data:/app/data signtool:1.1
 ```
 
 Open **https://localhost:3443**. Stop with `docker stop signtool`, start again with `docker start signtool`.
 
-**From Docker Desktop instead:** *Images* → `signtool:1.0` → **Run** → open **Optional settings** and fill in:
+**From Docker Desktop instead:** *Images* → `signtool:1.1` → **Run** → open **Optional settings** and fill in:
 
 | Field | Value |
 |---|---|
@@ -154,8 +155,11 @@ Open **https://localhost:3443**. Stop with `docker stop signtool`, start again w
 | Host port | `3443` |
 | Volumes: Host path | `signtool-data` (a volume name; a folder such as `C:\signtool-data` also works) |
 | Volumes: Container path | `/app/data` |
+| Environment variables | Leave empty when using the app on this computer only. For other computers on the network: Variable `SERVER_HOSTS`, Value e.g. `signtool.office.lan,192.168.1.50` (see [Run on a LAN server](#run-on-a-lan-server-for-employees)) |
 
-Left empty, the host port becomes a random one and each container gets its own unnamed volume, so every new container starts with a new CA and an empty database.
+Left empty, the host port becomes a random one and each container gets its own unnamed volume, so every new container starts with a new CA and an empty database. `SESSION_SECRET` doesn't need to be set: one is created in the volume on first start.
+
+The run dialog has no restart setting, so a container started from it stays stopped after a crash or reboot until you start it again. For a server, use the `docker run` command with `--restart unless-stopped` from [Run on a LAN server](#run-on-a-lan-server-for-employees).
 
 Docker Desktop's port link opens `http://`. The server answers plain HTTP on its port with a redirect to `https://`, so the link works; only the address bar's scheme changes.
 
@@ -173,8 +177,91 @@ Import-Certificate -FilePath .\rootCA.crt -CertStoreLocation Cert:\CurrentUser\R
 | See the logs | `docker logs signtool` |
 | Rebuild after code changes | `docker rm -f signtool`, then the build and run commands above (data stays in the volume; migrations apply on start) |
 | Start over with an empty database and a new CA | `docker rm -f signtool && docker volume rm signtool-data` — **deletes all data** |
-| Export the image to a file | `docker save signtool:1.0 \| gzip > signtool-1.0.tar.gz` (Git Bash) |
-| Load an exported image | `docker load -i signtool-1.0.tar.gz` |
+| Export the image to a file | `docker save signtool:1.1 \| gzip > signtool-1.1.tar.gz` (Git Bash) |
+| Load an exported image | `docker load -i signtool-1.1.tar.gz` |
+
+## Run on a LAN server for employees
+
+To run the app on one machine in the office network and let colleagues open it from their own computers, Docker is the recommended way: the container restarts by itself after a crash or reboot, updates are a matter of swapping the image, and all data is in one volume that is easy to back up.
+
+### 1. Give the server a fixed address
+
+Employees reach the app as `https://<name or IP>:3443`, so that name or IP must not change. Give the server a fixed IP (or a DHCP reservation on the router), and ideally a DNS name on your office DNS server, e.g. `signtool.office.lan`.
+
+### 2. Put that name and IP into the certificate
+
+By default the certificate covers only `localhost`, `signtool.local` and `127.0.0.1`. Opened as `https://192.168.1.50:3443`, every browser would warn, even with the Root CA trusted. `SERVER_HOSTS` lists the extra names and IPv4 addresses, comma-separated. It is read when the certificates are **created**, so set it before the first start.
+
+**Docker:**
+
+```bash
+docker build -t signtool:1.1 .
+docker run -d --name signtool --restart unless-stopped -p 3443:3443 -e SERVER_HOSTS=signtool.office.lan,192.168.1.50 -v signtool-data:/app/data signtool:1.1
+```
+
+`--restart unless-stopped` starts the app again after a crash or a reboot of the server. On a Windows server, Docker Desktop itself runs only while a user is signed in (turn on *Start Docker Desktop when you sign in*); a Linux server with Docker Engine has no such limit.
+
+**npm:** add the line to `.env` before running `npm run setup`:
+
+```ini
+SERVER_HOSTS=signtool.office.lan,192.168.1.50
+```
+
+Note that `npm start` runs only as long as its terminal window stays open, so on a server it needs something that keeps it running (e.g. a systemd service on Linux).
+
+On start, the server prints the names the certificate covers, and warns if `SERVER_HOSTS` lists a name the certificate in use does not cover.
+
+### 3. Changing the host names
+
+The certificates are only created when they don't exist yet, so after changing `SERVER_HOSTS` you need new ones. This also creates a **new Root CA**, which every employee's computer has to trust again (and the old one can be removed).
+
+| | Steps |
+|---|---|
+| npm | Stop the app, change `SERVER_HOSTS` in `.env`, delete the `certs` folder, run `npm run setup`, start the app. |
+| Docker | `docker exec signtool rm -rf /app/data/certs`, then `docker rm -f signtool` and the `docker run` command above with the new `-e SERVER_HOSTS=...`. The database stays in the volume. |
+
+### 4. Trust the Root CA on the employees' computers
+
+Get `rootCA.crt` (npm: `certs\rootCA.crt`; Docker: `docker cp signtool:/app/certs/rootCA.crt .`) and make every computer trust it:
+
+- **Windows domain:** in Group Policy Management, edit a policy linked to the employees' computers: *Computer Configuration* → *Policies* → *Windows Settings* → *Security Settings* → *Public Key Policies* → right-click *Trusted Root Certification Authorities* → *Import* → `rootCA.crt`. Computers pick it up at their next policy refresh (`gpupdate /force` to speed it up).
+- **Without a domain:** on each computer, in an administrator PowerShell (applies to all users of that computer):
+
+  ```powershell
+  Import-Certificate -FilePath .\rootCA.crt -CertStoreLocation Cert:\LocalMachine\Root
+  ```
+
+  Or for just the current user, the command from [Trust the certificate](#trust-the-certificate).
+- **Firefox** may need its own import as described in [Trust the certificate](#trust-the-certificate), unless it is set to use the Windows certificate store.
+
+Hand out only `rootCA.crt`. The `.key` files stay on the server: whoever has `rootCA.key` or `intermediate.key` can make certificates that these computers trust for the names in the certificate. The name constraint stops them from being used for any other website.
+
+### 5. Open the port on the server's firewall
+
+On a Windows server, in an administrator PowerShell, allow port 3443 from the local network only:
+
+```powershell
+New-NetFirewallRule -DisplayName "Digital Signature Tool" -Direction Inbound -Protocol TCP -LocalPort 3443 -RemoteAddress LocalSubnet -Action Allow
+```
+
+Don't forward the port on the router: the app is meant for the internal network only (see [Security Notes](#security-notes)).
+
+### 6. Back up the data
+
+Everything is in one place: the `signtool-data` volume (Docker), or `dev.db`, `.env` and `certs/` (npm). Stop the app while copying, so the SQLite file is consistent. With Docker:
+
+```bash
+docker stop signtool
+docker run --rm -v signtool-data:/data -v "$(pwd):/backup" alpine tar czf /backup/signtool-data.tar.gz -C /data .
+docker start signtool
+```
+
+The backup contains the session secret and the CA keys, so store it somewhere only administrators can read.
+
+### Things to plan for
+
+- **The server certificate expires after one year.** Making a new one currently also makes a new Root CA (steps under [Changing the host names](#3-changing-the-host-names)), so everyone has to trust the new one. Put a reminder in the calendar.
+- **Login rate limits are per IP address.** If many employees share one IP (e.g. behind a terminal server or proxy), their failed logins count together.
 
 ## Running tests
 
@@ -213,11 +300,12 @@ digital-signature-tool/
 │   ├── userStore.js         # Prisma/SQLite user storage + shared client export
 │   ├── sessionStore.js      # Custom express-session Store backed by Prisma
 │   ├── middleware.js        # requireAuth + rate limiters
-│   └── validators.js        # Centralized input/length validation
+│   ├── validators.js        # Centralized input/length validation
+│   └── certHosts.js         # Host names the certificate covers (redirects, SERVER_HOSTS check)
 ├── test/                    # API and database tests (npm test)
 ├── dev.db                   # SQLite database — gitignored (created by migrate deploy)
 ├── certs/                   # Generated certificates — gitignored
-├── .env.example             # Template for .env (DATABASE_URL, SESSION_SECRET)
+├── .env.example             # Template for .env (DATABASE_URL, SESSION_SECRET, SERVER_HOSTS)
 ├── .vscode/launch.json      # VS Code debug configurations (F5)
 ├── Dockerfile               # Container image (see "Run with Docker")
 ├── docker-entrypoint.sh     # Container start-up: secret, certs, migrations, then the server
@@ -304,7 +392,7 @@ Look for `Verify return code: 0 (ok)` to confirm the chain validates correctly.
 - User data is stored in a local SQLite database (`dev.db`). The server stores only public keys, signing-event records, user credentials (bcrypt hashes), session blobs, and user settings — never private keys.
 - Public-key lookup is targeted: callers must supply an exact username or full fingerprint. There is no browse/list-all endpoint, which limits passive enumeration.
 - Input length caps for usernames, labels, hashes, etc. are enforced at the API boundary in `server/validators.js` (SQLite does not enforce VARCHAR length itself).
-- The generated Root CA is for local development only — do not use it in production.
+- The generated Root CA is for local development or an internal network (see [Run on a LAN server](#run-on-a-lan-server-for-employees)) — do not use it for anything reachable from the internet; that needs a certificate from a public CA.
 
 **Known gaps** (tracked in [ROADMAP.md](ROADMAP.md)):
 

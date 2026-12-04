@@ -13,6 +13,7 @@ const path = require('path');
 const { app } = require('./app');
 const userStore = require('./userStore');
 const { cleanupExpiredSessions } = require('./sessionStore');
+const { certHostnames, missingHosts } = require('./certHosts');
 
 const PORT = 3443;
 
@@ -41,10 +42,22 @@ async function start() {
         ca: fs.readFileSync(chainPath)
     };
 
+    certHosts = new Set(certHostnames(sslOptions.cert));
+    const missing = missingHosts(process.env.SERVER_HOSTS, certHosts);
+    if (missing.length > 0) {
+        console.warn(
+            `Warning: SERVER_HOSTS lists ${missing.join(', ')}, but the certificate in certs/ does not cover ` +
+            'it, so browsers will show a warning there. New certificates are made only when certs/ is ' +
+            'missing: see "Changing the host names" in README.md.'
+        );
+    }
+
     server = https.createServer(sslOptions, app);
     acceptPlainHttpRedirects(server);
     server.listen(PORT, () => {
         console.log(`HTTPS server running on https://localhost:${PORT}`);
+        const others = [...certHosts].filter(host => host !== 'localhost');
+        console.log(`The certificate also covers: ${others.join(', ')}`);
     });
 }
 
@@ -75,15 +88,16 @@ function acceptPlainHttpRedirects(httpsServer) {
     });
 }
 
-// Host names the certificate covers. The port is kept as the browser sent it, so the
-// redirect also works when Docker maps the app to a different host port.
-const CERT_HOSTS = new Set(['localhost', 'signtool.local', '127.0.0.1']);
+// Host names the certificate covers, read from it at startup. Redirects keep only these,
+// so a forged Host header can't send the browser elsewhere. The port is kept as the
+// browser sent it, so the redirect also works when Docker maps a different host port.
+let certHosts = new Set();
 
 function redirectToHttps(req, res) {
     let target = `localhost:${PORT}`;
     try {
         const url = new URL(`http://${req.headers.host}`);
-        if (CERT_HOSTS.has(url.hostname)) target = url.host;
+        if (certHosts.has(url.hostname)) target = url.host;
     } catch {
         // Missing or malformed Host header: fall back to localhost.
     }

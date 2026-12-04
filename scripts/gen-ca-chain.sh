@@ -12,6 +12,7 @@ export MSYS2_ARG_CONV_EXCL='*'
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 CERTS_DIR="$SCRIPT_DIR/../certs"
+ENV_FILE="$SCRIPT_DIR/../.env"
 
 mkdir -p "$CERTS_DIR"
 
@@ -27,11 +28,71 @@ if [ -f server.crt ] && [ -f server.key ]; then
     exit 0
 fi
 
+# Names the server certificate covers. localhost, signtool.local and 127.0.0.1 are always
+# included. SERVER_HOSTS adds more: a comma-separated list of DNS names and IPv4
+# addresses, e.g. the name and IP employees use to reach the app on a LAN server.
+# Taken from the environment (Docker: docker run -e SERVER_HOSTS=...), else from .env.
+if [ -z "${SERVER_HOSTS:-}" ] && [ -f "$ENV_FILE" ]; then
+    SERVER_HOSTS="$(sed -n 's/^[[:space:]]*SERVER_HOSTS[[:space:]]*=//p' "$ENV_FILE" | tail -n 1 | tr -d "\"'\r")"
+fi
+
+DNS_NAMES=(localhost signtool.local)
+IP_ADDRESSES=(127.0.0.1)
+
+is_ipv4() {
+    [[ $1 =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+    local octet
+    for octet in "${BASH_REMATCH[@]:1}"; do
+        [ $((10#$octet)) -le 255 ] || return 1
+    done
+}
+
+# Letters, digits and hyphens in dot-separated labels of up to 63 characters, at least one
+# letter (so a mistyped IP such as 10.0.1 is not taken for a name). No wildcards.
+is_dns_name() {
+    [ ${#1} -le 253 ] || return 1
+    [[ $1 =~ [a-z] ]] || return 1
+    [[ $1 =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$ ]]
+}
+
+contains() {
+    local wanted="$1" item
+    shift
+    for item in "$@"; do [ "$item" = "$wanted" ] && return 0; done
+    return 1
+}
+
+IFS=',' read -r -a EXTRA_HOSTS <<< "${SERVER_HOSTS:-}"
+for raw in "${EXTRA_HOSTS[@]}"; do
+    host="$(printf '%s' "$raw" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+    [ -n "$host" ] || continue
+    if is_ipv4 "$host"; then
+        contains "$host" "${IP_ADDRESSES[@]}" || IP_ADDRESSES+=("$host")
+    elif is_dns_name "$host"; then
+        contains "$host" "${DNS_NAMES[@]}" || DNS_NAMES+=("$host")
+    else
+        echo "SERVER_HOSTS: \"$raw\" is not a host name or IPv4 address." >&2
+        echo "Use a comma-separated list such as: signtool.office.lan,192.168.1.50" >&2
+        exit 1
+    fi
+done
+
+echo "Server certificate will cover: ${DNS_NAMES[*]} ${IP_ADDRESSES[*]}"
+
 # Both CAs may only vouch for these names (and subdomains of the DNS names). Without
 # this, a trusted Root CA could sign certificates for any website, so anyone who got
 # hold of rootCA.key or intermediate.key could impersonate e.g. a bank on this machine.
-# Must cover every SAN of the server certificate below.
-NAME_CONSTRAINTS="critical, permitted;DNS:localhost, permitted;DNS:signtool.local, permitted;IP:127.0.0.1/255.255.255.255"
+# Built from the same lists as the server certificate's SANs, so they always match.
+NAME_CONSTRAINTS="critical"
+ALT_NAMES=""
+for i in "${!DNS_NAMES[@]}"; do
+    NAME_CONSTRAINTS+=", permitted;DNS:${DNS_NAMES[$i]}"
+    ALT_NAMES+="DNS.$((i + 1)) = ${DNS_NAMES[$i]}"$'\n'
+done
+for i in "${!IP_ADDRESSES[@]}"; do
+    NAME_CONSTRAINTS+=", permitted;IP:${IP_ADDRESSES[$i]}/255.255.255.255"
+    ALT_NAMES+="IP.$((i + 1)) = ${IP_ADDRESSES[$i]}"$'\n'
+done
 
 echo "=== 1/4  Root CA ==="
 openssl genrsa -out rootCA.key 4096
@@ -76,7 +137,7 @@ openssl req -new \
     -subj "/C=US/ST=Dev/O=Digital Signature Tool/CN=localhost" \
     -out server.csr
 
-# Server cert extensions: SANs for localhost and 127.0.0.1
+# Server cert extensions: SANs from the host lists above
 cat > server_ext.cnf <<SRVEOF
 [server_cert]
 subjectKeyIdentifier = hash
@@ -87,9 +148,7 @@ extendedKeyUsage = serverAuth
 subjectAltName = @alt_names
 
 [alt_names]
-DNS.1 = localhost
-DNS.2 = signtool.local
-IP.1 = 127.0.0.1
+$ALT_NAMES
 SRVEOF
 
 openssl x509 -req \

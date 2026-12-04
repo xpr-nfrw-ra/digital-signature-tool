@@ -17,7 +17,8 @@ if [ -z "${SESSION_SECRET:-}" ]; then
     export SESSION_SECRET="$(cat "$DATA/session_secret")"
 fi
 
-# 2. HTTPS certificate chain (Root CA -> Intermediate -> localhost server cert).
+# 2. HTTPS certificate chain (Root CA -> Intermediate -> server cert). The server cert
+#    covers localhost plus any SERVER_HOSTS given with docker run -e SERVER_HOSTS=...
 if [ ! -f "$DATA/certs/server.crt" ]; then
     echo "Creating the HTTPS certificate chain..."
     bash scripts/gen-ca-chain.sh
