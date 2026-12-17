@@ -1,6 +1,6 @@
 # Digital Signature Tool — container image
-# Build:  docker build -t signtool:1.1 .
-# Run:    docker run -d --name signtool -p 3443:3443 -v signtool-data:/app/data signtool:1.1
+# Build:  docker build -t keyseal:1.2 .
+# Run:    docker run -d --name keyseal -p 3443:3443 -v keyseal-data:/app/data keyseal:1.2
 #
 # No secrets are baked into the image: the session secret, the SQLite database and the
 # HTTPS certificate chain are created on first start inside the /app/data volume.

@@ -141,19 +141,19 @@ All of these stay on your machine and are gitignored.
 The npm commands above are the main way to run the project. Docker is an alternative that needs no Node.js, Git Bash or `npm run setup`, only [Docker](https://www.docker.com/).
 
 ```bash
-docker build -t signtool:1.1 .
-docker run -d --name signtool -p 3443:3443 -v signtool-data:/app/data signtool:1.1
+docker build -t keyseal:1.2 .
+docker run -d --name keyseal -p 3443:3443 -v keyseal-data:/app/data keyseal:1.2
 ```
 
-Open **https://localhost:3443**. Stop with `docker stop signtool`, start again with `docker start signtool`.
+Open **https://localhost:3443**. Stop with `docker stop keyseal`, start again with `docker start keyseal`.
 
-**From Docker Desktop instead:** *Images* → `signtool:1.1` → **Run** → open **Optional settings** and fill in:
+**From Docker Desktop instead:** *Images* → `keyseal:1.2` → **Run** → open **Optional settings** and fill in:
 
 | Field | Value |
 |---|---|
-| Container name | `signtool` |
+| Container name | `keyseal` |
 | Host port | `3443` |
-| Volumes: Host path | `signtool-data` (a volume name; a folder such as `C:\signtool-data` also works) |
+| Volumes: Host path | `keyseal-data` (a volume name; a folder such as `C:\keyseal-data` also works) |
 | Volumes: Container path | `/app/data` |
 | Environment variables | Leave empty when using the app on this computer only. For other computers on the network: Variable `SERVER_HOSTS`, Value e.g. `keyseal.office.lan,192.168.1.50` (see [Run on a LAN server](#run-on-a-lan-server-for-employees)) |
 
@@ -163,22 +163,22 @@ The run dialog has no restart setting, so a container started from it stays stop
 
 Docker Desktop's port link opens `http://`. The server answers plain HTTP on its port with a redirect to `https://`, so the link works; only the address bar's scheme changes.
 
-On first start, [docker-entrypoint.sh](docker-entrypoint.sh) does what `npm run setup` does: it creates a random `SESSION_SECRET`, the certificate chain and the database, all inside the `signtool-data` volume. Nothing secret is built into the image (see [.dockerignore](.dockerignore)): your local `.env`, `certs/` and `dev.db` are not used, and every volume has its own CA and data. To pass your own secret instead, add `-e SESSION_SECRET=...` to `docker run`.
+On first start, [docker-entrypoint.sh](docker-entrypoint.sh) does what `npm run setup` does: it creates a random `SESSION_SECRET`, the certificate chain and the database, all inside the `keyseal-data` volume. Nothing secret is built into the image (see [.dockerignore](.dockerignore)): your local `.env`, `certs/` and `dev.db` are not used, and every volume has its own CA and data. To pass your own secret instead, add `-e SESSION_SECRET=...` to `docker run`.
 
 To trust the container's certificate, copy its Root CA out and import it as in [Trust the certificate](#trust-the-certificate):
 
 ```powershell
-docker cp signtool:/app/certs/rootCA.crt .
+docker cp keyseal:/app/certs/rootCA.crt .
 Import-Certificate -FilePath .\rootCA.crt -CertStoreLocation Cert:\CurrentUser\Root
 ```
 
 | Task | Command |
 |---|---|
-| See the logs | `docker logs signtool` |
-| Rebuild after code changes | `docker rm -f signtool`, then the build and run commands above (data stays in the volume; migrations apply on start) |
-| Start over with an empty database and a new CA | `docker rm -f signtool && docker volume rm signtool-data` — **deletes all data** |
-| Export the image to a file | `docker save signtool:1.1 \| gzip > signtool-1.1.tar.gz` (Git Bash) |
-| Load an exported image | `docker load -i signtool-1.1.tar.gz` |
+| See the logs | `docker logs keyseal` |
+| Rebuild after code changes | `docker rm -f keyseal`, then the build and run commands above (data stays in the volume; migrations apply on start) |
+| Start over with an empty database and a new CA | `docker rm -f keyseal && docker volume rm keyseal-data` — **deletes all data** |
+| Export the image to a file | `docker save keyseal:1.2 \| gzip > keyseal-1.2.tar.gz` (Git Bash) |
+| Load an exported image | `docker load -i keyseal-1.2.tar.gz` |
 
 ## Run on a LAN server for employees
 
@@ -195,8 +195,8 @@ By default the certificate covers only `localhost`, `keyseal.local` and `127.0.0
 **Docker:**
 
 ```bash
-docker build -t signtool:1.1 .
-docker run -d --name signtool --restart unless-stopped -p 3443:3443 -e SERVER_HOSTS=keyseal.office.lan,192.168.1.50 -v signtool-data:/app/data signtool:1.1
+docker build -t keyseal:1.2 .
+docker run -d --name keyseal --restart unless-stopped -p 3443:3443 -e SERVER_HOSTS=keyseal.office.lan,192.168.1.50 -v keyseal-data:/app/data keyseal:1.2
 ```
 
 `--restart unless-stopped` starts the app again after a crash or a reboot of the server. On a Windows server, Docker Desktop itself runs only while a user is signed in (turn on *Start Docker Desktop when you sign in*); a Linux server with Docker Engine has no such limit.
@@ -218,11 +218,11 @@ The certificates are only created when they don't exist yet, so after changing `
 | | Steps |
 |---|---|
 | npm | Stop the app, change `SERVER_HOSTS` in `.env`, delete the `certs` folder, run `npm run setup`, start the app. |
-| Docker | `docker exec signtool rm -rf /app/data/certs`, then `docker rm -f signtool` and the `docker run` command above with the new `-e SERVER_HOSTS=...`. The database stays in the volume. |
+| Docker | `docker exec keyseal rm -rf /app/data/certs`, then `docker rm -f keyseal` and the `docker run` command above with the new `-e SERVER_HOSTS=...`. The database stays in the volume. |
 
 ### 4. Trust the Root CA on the employees' computers
 
-Get `rootCA.crt` (npm: `certs\rootCA.crt`; Docker: `docker cp signtool:/app/certs/rootCA.crt .`) and make every computer trust it:
+Get `rootCA.crt` (npm: `certs\rootCA.crt`; Docker: `docker cp keyseal:/app/certs/rootCA.crt .`) and make every computer trust it:
 
 - **Windows domain:** in Group Policy Management, edit a policy linked to the employees' computers: *Computer Configuration* → *Policies* → *Windows Settings* → *Security Settings* → *Public Key Policies* → right-click *Trusted Root Certification Authorities* → *Import* → `rootCA.crt`. Computers pick it up at their next policy refresh (`gpupdate /force` to speed it up).
 - **Without a domain:** on each computer, in an administrator PowerShell (applies to all users of that computer):
@@ -248,12 +248,12 @@ Don't forward the port on the router: the app is meant for the internal network 
 
 ### 6. Back up the data
 
-Everything is in one place: the `signtool-data` volume (Docker), or `dev.db`, `.env` and `certs/` (npm). Stop the app while copying, so the SQLite file is consistent. With Docker:
+Everything is in one place: the `keyseal-data` volume (Docker), or `dev.db`, `.env` and `certs/` (npm). Stop the app while copying, so the SQLite file is consistent. With Docker:
 
 ```bash
-docker stop signtool
-docker run --rm -v signtool-data:/data -v "$(pwd):/backup" alpine tar czf /backup/signtool-data.tar.gz -C /data .
-docker start signtool
+docker stop keyseal
+docker run --rm -v keyseal-data:/data -v "$(pwd):/backup" alpine tar czf /backup/keyseal-data.tar.gz -C /data .
+docker start keyseal
 ```
 
 The backup contains the session secret and the CA keys, so store it somewhere only administrators can read.
