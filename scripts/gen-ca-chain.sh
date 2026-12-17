@@ -28,7 +28,7 @@ if [ -f server.crt ] && [ -f server.key ]; then
     exit 0
 fi
 
-# Names the server certificate covers. localhost, signtool.local and 127.0.0.1 are always
+# Names the server certificate covers. localhost, keyseal.local and 127.0.0.1 are always
 # included. SERVER_HOSTS adds more: a comma-separated list of DNS names and IPv4
 # addresses, e.g. the name and IP employees use to reach the app on a LAN server.
 # Taken from the environment (Docker: docker run -e SERVER_HOSTS=...), else from .env.
@@ -36,7 +36,7 @@ if [ -z "${SERVER_HOSTS:-}" ] && [ -f "$ENV_FILE" ]; then
     SERVER_HOSTS="$(sed -n 's/^[[:space:]]*SERVER_HOSTS[[:space:]]*=//p' "$ENV_FILE" | tail -n 1 | tr -d "\"'\r")"
 fi
 
-DNS_NAMES=(localhost signtool.local)
+DNS_NAMES=(localhost keyseal.local)
 IP_ADDRESSES=(127.0.0.1)
 
 is_ipv4() {
@@ -72,7 +72,7 @@ for raw in "${EXTRA_HOSTS[@]}"; do
         contains "$host" "${DNS_NAMES[@]}" || DNS_NAMES+=("$host")
     else
         echo "SERVER_HOSTS: \"$raw\" is not a host name or IPv4 address." >&2
-        echo "Use a comma-separated list such as: signtool.office.lan,192.168.1.50" >&2
+        echo "Use a comma-separated list such as: keyseal.office.lan,192.168.1.50" >&2
         exit 1
     fi
 done

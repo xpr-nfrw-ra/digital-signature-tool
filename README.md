@@ -102,7 +102,7 @@ Click **Yes** when Windows asks to confirm. (Or by hand: `Win + R` → `certmgr.
 
 Restart the browser afterwards. If you ever delete `certs/` and run setup again, a new authority is created and you need to import the new `rootCA.crt`.
 
-> Keep `certs/rootCA.key` private: while the authority is trusted, anyone with that file could create certificates your computer accepts for the names the server certificate covers (`localhost`, `signtool.local`, `127.0.0.1` and any [`SERVER_HOSTS`](#run-on-a-lan-server-for-employees)) and subdomains of those names. The CAs carry a name constraint, so certificates they sign for any other website are rejected. The key never leaves your machine (`certs/` is gitignored). Remove the authority again in `certmgr.msc` when you stop working on the project.
+> Keep `certs/rootCA.key` private: while the authority is trusted, anyone with that file could create certificates your computer accepts for the names the server certificate covers (`localhost`, `keyseal.local`, `127.0.0.1` and any [`SERVER_HOSTS`](#run-on-a-lan-server-for-employees)) and subdomains of those names. The CAs carry a name constraint, so certificates they sign for any other website are rejected. The key never leaves your machine (`certs/` is gitignored). Remove the authority again in `certmgr.msc` when you stop working on the project.
 >
 > Certificates made before 2026-11-20 have no name constraint. If your `certs/rootCA.crt` is older, remove the old authority in `certmgr.msc`, delete `certs/`, run `npm run setup` and import the new `rootCA.crt`.
 
@@ -133,7 +133,7 @@ All of these stay on your machine and are gitignored.
 |------|-------------|
 | `rootCA.key` / `rootCA.crt` | Root CA — self-signed, 10-year validity, name-constrained to the server certificate's names |
 | `intermediate.key` / `intermediate.crt` | Intermediate CA — signed by Root, 5 years |
-| `server.key` / `server.crt` | Server certificate for `localhost`, `signtool.local`, `127.0.0.1` and any `SERVER_HOSTS` — signed by Intermediate, 1 year |
+| `server.key` / `server.crt` | Server certificate for `localhost`, `keyseal.local`, `127.0.0.1` and any `SERVER_HOSTS` — signed by Intermediate, 1 year |
 | `chain.crt` | Intermediate + Root bundle sent during the TLS handshake |
 
 ## Run with Docker
@@ -155,7 +155,7 @@ Open **https://localhost:3443**. Stop with `docker stop signtool`, start again w
 | Host port | `3443` |
 | Volumes: Host path | `signtool-data` (a volume name; a folder such as `C:\signtool-data` also works) |
 | Volumes: Container path | `/app/data` |
-| Environment variables | Leave empty when using the app on this computer only. For other computers on the network: Variable `SERVER_HOSTS`, Value e.g. `signtool.office.lan,192.168.1.50` (see [Run on a LAN server](#run-on-a-lan-server-for-employees)) |
+| Environment variables | Leave empty when using the app on this computer only. For other computers on the network: Variable `SERVER_HOSTS`, Value e.g. `keyseal.office.lan,192.168.1.50` (see [Run on a LAN server](#run-on-a-lan-server-for-employees)) |
 
 Left empty, the host port becomes a random one and each container gets its own unnamed volume, so every new container starts with a new CA and an empty database. `SESSION_SECRET` doesn't need to be set: one is created in the volume on first start.
 
@@ -186,17 +186,17 @@ To run the app on one machine in the office network and let colleagues open it f
 
 ### 1. Give the server a fixed address
 
-Employees reach the app as `https://<name or IP>:3443`, so that name or IP must not change. Give the server a fixed IP (or a DHCP reservation on the router), and ideally a DNS name on your office DNS server, e.g. `signtool.office.lan`.
+Employees reach the app as `https://<name or IP>:3443`, so that name or IP must not change. Give the server a fixed IP (or a DHCP reservation on the router), and ideally a DNS name on your office DNS server, e.g. `keyseal.office.lan`.
 
 ### 2. Put that name and IP into the certificate
 
-By default the certificate covers only `localhost`, `signtool.local` and `127.0.0.1`. Opened as `https://192.168.1.50:3443`, every browser would warn, even with the Root CA trusted. `SERVER_HOSTS` lists the extra names and IPv4 addresses, comma-separated. It is read when the certificates are **created**, so set it before the first start.
+By default the certificate covers only `localhost`, `keyseal.local` and `127.0.0.1`. Opened as `https://192.168.1.50:3443`, every browser would warn, even with the Root CA trusted. `SERVER_HOSTS` lists the extra names and IPv4 addresses, comma-separated. It is read when the certificates are **created**, so set it before the first start.
 
 **Docker:**
 
 ```bash
 docker build -t signtool:1.1 .
-docker run -d --name signtool --restart unless-stopped -p 3443:3443 -e SERVER_HOSTS=signtool.office.lan,192.168.1.50 -v signtool-data:/app/data signtool:1.1
+docker run -d --name signtool --restart unless-stopped -p 3443:3443 -e SERVER_HOSTS=keyseal.office.lan,192.168.1.50 -v signtool-data:/app/data signtool:1.1
 ```
 
 `--restart unless-stopped` starts the app again after a crash or a reboot of the server. On a Windows server, Docker Desktop itself runs only while a user is signed in (turn on *Start Docker Desktop when you sign in*); a Linux server with Docker Engine has no such limit.
@@ -204,7 +204,7 @@ docker run -d --name signtool --restart unless-stopped -p 3443:3443 -e SERVER_HO
 **npm:** add the line to `.env` before running `npm run setup`:
 
 ```ini
-SERVER_HOSTS=signtool.office.lan,192.168.1.50
+SERVER_HOSTS=keyseal.office.lan,192.168.1.50
 ```
 
 Note that `npm start` runs only as long as its terminal window stays open, so on a server it needs something that keeps it running (e.g. a systemd service on Linux).
