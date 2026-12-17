@@ -106,6 +106,18 @@ Restart the browser afterwards. If you ever delete `certs/` and run setup again,
 >
 > Certificates made before 2026-11-20 have no name constraint. If your `certs/rootCA.crt` is older, remove the old authority in `certmgr.msc`, delete `certs/`, run `npm run setup` and import the new `rootCA.crt`.
 
+### Open it as keyseal.local (optional)
+
+`https://localhost:3443` always works. To use the name **https://keyseal.local:3443** instead, tell your computer that the name means this machine. Open Notepad as administrator (Start → type *Notepad* → right-click → *Run as administrator*), open `C:\Windows\System32\drivers\etc\hosts` (choose *All files* in the open dialog) and add this line at the end:
+
+```
+127.0.0.1 keyseal.local
+```
+
+Save, then restart the browser. On macOS and Linux the file is `/etc/hosts` (edit it with `sudo`). The same works with Docker, because the container's port is published on this machine.
+
+Certificates made before 2026-12-17 cover the old name `signtool.local`, not `keyseal.local`. If yours are older, remove the old authority in `certmgr.msc`, delete `certs/`, run `npm run setup` and import the new `rootCA.crt`. If the hosts file still has a `signtool.local` line, you can delete it.
+
 ### Troubleshooting
 
 | You see | Do this |
